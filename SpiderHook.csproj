@@ -1,21 +1,33 @@
-<Project Sdk="Microsoft.NET.Sdk">
-  <!-- SpiderHook for Kiln 0.2.0-dev.26 (singleplayer). Lives in <kiln repo>/mods/samples/SpiderHook so the relative
-       paths below find Kiln's projects. Side "both": the key is bound on the client, the work runs on the hosted
-       server world's tick thread. -->
+<Project Sdk="Kiln.Sdk/0.2.0-dev.32.30">
+  <!-- SpiderHook for Kiln 0.2.0-dev.32.30 (Mod API 0.2.51).
+       Originally by notrix (Nexus 305, MIT); maintained by Frostdev.
+         NUGET_PACKAGES=/mnt/Dongus/kiln-wave/dev32/out/spiderhook/nuget dotnet test tests/Offline -c Release
+         dotnet build -c Release -t:KilnPack -p:KilnPackageOutputPath=dist/
+  -->
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
-    <Nullable>enable</Nullable>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <EnableDynamicLoading>true</EnableDynamicLoading>
-    <GenerateRuntimeConfigurationFiles>false</GenerateRuntimeConfigurationFiles>
-    <CopyLocalLockFileAssemblies>false</CopyLocalLockFileAssemblies>
+    <KilnModId>spiderhook-kiln</KilnModId>
+    <KilnModName>SpiderHook</KilnModName>
+    <Version>2.1.0</Version>
+    <Description>Aim at any wall and grapple to it with a temporary hookshot anchor, or place an anchor for your own grapple. Supports keyboard and gamepad triggers, long-range pulls, hosted co-op, and optional joined-client multiplayer. Originally by notrix (Nexus 305), maintained by Frostdev.</Description>
+    <Authors>notrix; Frostdev</Authors>
     <AssemblyName>SpiderHook</AssemblyName>
+    <RootNamespace>SpiderHook</RootNamespace>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <KilnSide>both</KilnSide>
+    <KilnClients>none</KilnClients>
+    <KilnServices>Players;World;Build;Queries;Ui;Client;Network;Chat</KilnServices>
+    <KilnGameIds>None</KilnGameIds>
+    <Nullable>enable</Nullable>
+    <ContinuousIntegrationBuild Condition="'$(Configuration)' == 'Release'">true</ContinuousIntegrationBuild>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../../managed/Kiln.Api/Kiln.Api.csproj" Private="false" ExcludeAssets="runtime" />
-    <ProjectReference Include="../../../managed/services/Kiln.Build/Kiln.Build.csproj" Private="false" ExcludeAssets="runtime" />
-    <ProjectReference Include="../../../managed/services/Kiln.World/Kiln.World.csproj" Private="false" ExcludeAssets="runtime" />
-    <ProjectReference Include="../../../managed/services/Kiln.Ui/Kiln.Ui.csproj" Private="false" ExcludeAssets="runtime" />
-    <None Include="kiln.mod.json" CopyToOutputDirectory="PreserveNewest" />
+    <Compile Remove="tests/**" />
+    <None Remove="tests/**" />
+    <None Remove="dist/**" />
+    <None Include="LICENSE" CopyToOutputDirectory="PreserveNewest" />
+    <KilnDependency Include="kiln" Version="&gt;=0.2.0-dev.32.30" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="SpiderHook.Offline" />
   </ItemGroup>
 </Project>

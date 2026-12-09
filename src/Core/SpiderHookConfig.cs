@@ -14,8 +14,8 @@ public enum SecondGamepadButton { ActionSlot1, Interact, Aim, Block }
 /// <summary>Not a real choice: shows on the settings page where the keyboard key is set.</summary>
 public enum KeyHint { SetInKilnMenuUnderKeys }
 
-/// <summary>The settings (kiln/config/spiderhook-kiln-client.json, and the mod's page in the Kiln menu), with the
-/// defaults the ShroudForge version shipped. The key itself is set in the Kiln menu's Keys tab (default G).</summary>
+/// <summary>Client settings (kiln/config/spiderhook-kiln-client.json, and the mod's page in the Kiln menu),
+/// preserving the defaults shipped by SpiderHook 2.0.0. The keyboard key itself is set under Keys (default G).</summary>
 public sealed class SpiderHookConfig
 {
     [Comment("PullAutomatically: the key places an anchor at the wall and pulls you there. OnlyPlaceTheAnchor: the key places it, " +
@@ -57,8 +57,9 @@ public sealed class SpiderHookConfig
     public GamepadSection Gamepad { get; set; } = new();
 }
 
-[Comment("The gamepad button, only while you play with a gamepad. The mod reacts to the game action behind the button " +
-    "(the default buttons are named), and ignores it while the game offers a real anchor.")]
+[Comment("The gamepad button, only while you play with a gamepad. On a host, the mod reacts to the game action behind the button " +
+    "(the default buttons are named) and ignores it while the game offers a real anchor. On a joined client without host world access, " +
+    "it checks the active controller and game action.")]
 public sealed class GamepadSection
 {
     [Comment("Gamepad button: LockOnTarget (R3), ActionSlot1 (D-Pad Up, hold-type), Interact (Y, hold-type; holding also " +
@@ -74,19 +75,32 @@ public sealed class GamepadSection
     public SecondGamepadButton SecondButton { get; set; } = SecondGamepadButton.Block;
 }
 
+/// <summary>Dedicated-server settings (kiln/config/spiderhook-kiln-server.json). Only registered on dedicated servers.</summary>
+public sealed class SpiderHookServerConfig
+{
+    [Comment("Allow joined players who have SpiderHook installed to place temporary grapple anchors and grapple through this server.")]
+    public bool AllowJoinedPlayers { get; set; } = true;
+
+    [Comment("Maximum range (m) permitted for joined players on this server."), Range(5, 60)]
+    public int MaximumAllowedRange { get; set; } = 60;
+
+    [Comment("Detailed log: every grapple request, anchor and pull in kiln/logs/spiderhook-kiln.log.")]
+    public bool DetailedLog { get; set; }
+}
+
 /// <summary>kiln/logs/spiderhook-kiln.log: fresh each game start, the previous one kept as .old.log. INFO lines are
 /// what a player needs (startup, a press that did nothing and why); DEBUG lines are the details for testing.</summary>
 internal sealed class ModLog : IDisposable
 {
     private const string Tag = "spiderhook: ";
-    private readonly Logger _kiln;
+    private readonly Logger? _kiln;
     private readonly object _lock = new();
     private StreamWriter? _file;
 
     public bool Debug { get; set; }
     public string? Path { get; }
 
-    public ModLog(Logger kiln, string dataDirectory)
+    public ModLog(Logger? kiln, string dataDirectory)
     {
         _kiln = kiln;
         try
@@ -103,7 +117,7 @@ internal sealed class ModLog : IDisposable
         }
         catch (Exception ex)
         {
-            _kiln.Warn($"{Tag}its own log file could not be opened, logging to kiln.log: {ex.Message}");
+            _kiln?.Warn($"{Tag}its own log file could not be opened, logging to kiln.log: {ex.Message}");
         }
     }
 
@@ -113,7 +127,7 @@ internal sealed class ModLog : IDisposable
     /// <summary>Also in kiln.log.</summary>
     public void Warn(string m)
     {
-        _kiln.Warn(Tag + m);
+        _kiln?.Warn(Tag + m);
         Write("W", m);
     }
 
@@ -121,9 +135,9 @@ internal sealed class ModLog : IDisposable
     {
         lock (_lock)
         {
-            if (_file is null) { if (level != "D") _kiln.Info(Tag + m); return; }
+            if (_file is null) { if (level != "D") _kiln?.Info(Tag + m); return; }
             try { _file.WriteLine($"[{level} {DateTime.Now:HH:mm:ss.fff}] {m}"); }
-            catch { _kiln.Info(Tag + m); }
+            catch { _kiln?.Info(Tag + m); }
         }
     }
 
