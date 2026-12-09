@@ -1,14 +1,15 @@
 <Project Sdk="Kiln.Sdk/0.2.0-dev.32.30">
-  <!-- SpiderHook for Kiln 0.2.0-dev.32.30 (Mod API 0.2.51).
-       Originally by notrix (Nexus 305, MIT); maintained by Frostdev.
-         NUGET_PACKAGES=/mnt/Dongus/kiln-wave/dev32/out/spiderhook/nuget dotnet test tests/Offline -c Release
+  <!-- SpiderHook for Kiln 0.2.0-dev.32.30+ (Mod API 0.2.51).
+       Originally created by notrix (Nexus 305, MIT); maintained by Frostdev.
+         dotnet build -m:2 -nodeReuse:false
+         dotnet test tests/Offline -c Release
          dotnet build -c Release -t:KilnPack -p:KilnPackageOutputPath=dist/
   -->
   <PropertyGroup>
     <KilnModId>spiderhook-kiln</KilnModId>
     <KilnModName>SpiderHook</KilnModName>
     <Version>2.1.0</Version>
-    <Description>Aim at any wall and grapple to it with a temporary hookshot anchor, or place an anchor for your own grapple. Supports keyboard and gamepad triggers, long-range pulls, hosted co-op, and optional joined-client multiplayer. Originally by notrix (Nexus 305), maintained by Frostdev.</Description>
+    <Description>Aim at any wall, cliff, roof, or bridge and grapple to it with a temporary hookshot anchor, or place an anchor for your own grapple. Supports keyboard and gamepad triggers, long-range pulls, hosted co-op, and optional joined-client multiplayer. Originally by notrix (Nexus 305), maintained by Frostdev.</Description>
     <Authors>notrix; Frostdev</Authors>
     <AssemblyName>SpiderHook</AssemblyName>
     <RootNamespace>SpiderHook</RootNamespace>
@@ -23,8 +24,12 @@
   <ItemGroup>
     <Compile Remove="tests/**" />
     <None Remove="tests/**" />
+    <None Remove="art/**" />
+    <None Remove="docs/**" />
     <None Remove="dist/**" />
+    <None Remove="nexus-description.bbcode" />
     <None Include="LICENSE" CopyToOutputDirectory="PreserveNewest" />
+    <!-- mod-icon.png (the mod's icon in the Kiln Launcher and Kiln's menu) is copied by Kiln.Sdk 0.2.0-dev.32.x -->
     <KilnDependency Include="kiln" Version="&gt;=0.2.0-dev.32.30" />
   </ItemGroup>
   <ItemGroup>

@@ -1,0 +1,60 @@
+[center][size=5][b][color=#FF6A1A]SpiderHook[/color][/b][/size]
+[size=3][color=#D4D4D8]Aim at any wall, cliff, roof, or bridge and grapple to it with a temporary hookshot anchor, or place the anchor and grapple it yourself.[/color][/size]
+
+[size=2][b][color=#F9C74F]NEEDS KILN 0.2.0-dev.32.30+[/color]  [color=#71717A]◆[/color]  [color=#F9C74F]SOLO · CO-OP · SERVERS[/color]  [color=#71717A]◆[/color]  [color=#F9C74F]MIT[/color][/b][/size][/center]
+
+[center][url=https://discord.gg/7pjr8SMTfU][img]https://frostdev.io/kiln/discord-banner.png[/img][/url]
+[size=2][color=#A1A1AA]Questions, bug reports, and ideas: the Kiln Discord.[/color][/size][/center]
+[line]
+[quote][size=3][b][color=#F9C74F]Community Continuation Credit[/color][/b]
+[color=#D4D4D8][b]SpiderHook[/b] was originally created by [b]notrix[/b] ([url=https://www.nexusmods.com/enshrouded/mods/305]original Nexus Mods page #305[/url]), who generously released the full source code under the MIT License so the community could keep it alive. This release (2.1.0+) is an updated continuation maintained by [b]Frostdev[/b] for modern Kiln and current Enshrouded game builds, with full credit and license preserved.[/color][/size][/quote]
+
+[size=5][b][color=#FF6A1A]Description[/color][/b][/size]
+[size=3][color=#D4D4D8]Enshrouded's grappling hook normally works only where fixed grapple anchors have been placed. [b]SpiderHook[/b] lets you aim at any solid wall, cliffside, roof, or bridge within range and grapple straight to it.[/color][/size]
+
+[list]
+[*][size=3][color=#D4D4D8][b]PullAutomatically (default):[/b] press your grapple key or gamepad trigger while aiming at a surface within range to spawn a temporary hookshot anchor and pull yourself toward it automatically.[/color][/size][/*]
+[*][size=3][color=#D4D4D8][b]OnlyPlaceTheAnchor:[/b] places the temporary anchor on the surface and waits for you to grapple it with Enshrouded's normal grapple button (full native animation and rope).[/color][/size][/*]
+[*][size=3][color=#D4D4D8][b]Long-range pulls (up to 60 m):[/b] when a target wall is past the game's ~18.5 m grapple reach, SpiderHook stages a helper anchor 16 m along your aim line to start the pull and places a landing anchor on the target.[/color][/size][/*]
+[*][size=3][color=#D4D4D8][b]Automatic anchor cleanup:[/b] temporary anchors remove themselves after your configured delay (3 s default), stay while you stand within 2.5 m if [b]KeepWhileStandingOnIt[/b] is on, never refund items when dismantled, and clean up on disconnect, unload, and server shutdown so they do not clutter your save.[/color][/size][/*]
+[*][size=3][color=#D4D4D8][b]Keyboard and gamepad triggers:[/b] supports [b]SinglePress[/b], [b]DoublePress[/b] (default), and [b]Hold[/b], plus optional two-button gamepad combos. Controller navigation inside Kiln menus will not trigger a grapple.[/color][/size][/*]
+[*][size=3][color=#D4D4D8][b]Updated for Enshrouded build 1321983 and Kiln 0.2.0-dev.32.30+:[/b] resolves Enshrouded's input and hookshot component layouts dynamically through Kiln's reflection API instead of hardcoded offsets, ships as a clean single [b].kiln[/b] package with an icon, and adds optional joined-client multiplayer support.[/color][/size][/*]
+[/list]
+
+[line]
+[size=5][b][color=#FF6A1A]Installation[/color][/b][/size]
+[size=3][color=#D4D4D8][b]Requires [url=https://www.nexusmods.com/enshrouded/mods/301]Kiln 0.2.0-dev.32.30 or newer[/url][/b] (use 0.2.0-dev.32.31+ for built-in Enshrouded December 9 build 1321983 support).[/color][/size]
+
+[list=1]
+[*][size=3][color=#D4D4D8][b]Solo or co-op host:[/b] download the zip (which contains [b]spiderhook-kiln-2.1.0.kiln[/b]). Drag it onto the Kiln Launcher or import it via [b]Library -> Add mods[/b], enable it in your profile, and press [b]Play[/b].[/color][/size][/*]
+[*][size=3][color=#D4D4D8][b]Dedicated server:[/b] copy [b]spiderhook-kiln-2.1.0.kiln[/b] into the server's [b]kiln/mods/[/b] folder and restart the server.[/color][/size][/*]
+[*][size=3][color=#D4D4D8][b]Upgrading from 2.0.0:[/b] remove any manually copied [b]spiderhook-kiln[/b] folder from [b]kiln/mods/[/b] before installing the [b].kiln[/b] file. Your existing config and keybind carry over automatically.[/color][/size][/*]
+[/list]
+
+[line]
+[size=5][b][color=#FF6A1A]Controls & Settings[/color][/b][/size]
+[size=3][color=#D4D4D8][b]Keybind:[/b] open the Kiln menu ([b]Insert[/b]) and go to [b]Keys -> SpiderHook: Grapple[/b] (default [b]G[/b]; controller chords can also be bound here).
+[b]Settings:[/b] configure in-game under [b]Insert -> Mods -> SpiderHook[/b] or edit [b]kiln/config/spiderhook-kiln-client.json[/b]:[/color][/size]
+
+[list]
+[*][size=3][color=#D4D4D8][b]Mode[/b] (default [i]PullAutomatically[/i]): [i]PullAutomatically[/i] or [i]OnlyPlaceTheAnchor[/i][/color][/size][/*]
+[*][size=3][color=#D4D4D8][b]MaximumRange[/b] (default [i]18 m[/i], range 5 to 60 m): maximum grapple target distance[/color][/size][/*]
+[*][size=3][color=#D4D4D8][b]RemoveAnchorAfter[/b] (default [i]3 s[/i], range 1 to 30 s): delay before removing temporary anchors[/color][/size][/*]
+[*][size=3][color=#D4D4D8][b]KeepWhileStandingOnIt[/b] (default [i]true[/i]): keep an anchor while standing within 2.5 m[/color][/size][/*]
+[*][size=3][color=#D4D4D8][b]Trigger[/b] (default [i]DoublePress[/i]): [i]SinglePress[/i], [i]DoublePress[/i] (150-800 ms window), or [i]Hold[/i] (150-1500 ms)[/color][/size][/*]
+[*][size=3][color=#D4D4D8][b]Gamepad[/b]: choose [b]Button[/b] (default [i]Interact[/i], or [i]Off[/i]) and optional [b]CombineWithSecondButton[/b] + [b]SecondButton[/b] (default [i]Block[/i])[/color][/size][/*]
+[*][size=3][color=#D4D4D8][b]Chat command:[/b] type [b]/spiderhook[/b] to print mod version, layout resolution status, active capabilities, and tracked anchor count[/color][/size][/*]
+[/list]
+
+[size=3][color=#D4D4D8][b]Dedicated server config[/b] ([b]kiln/config/spiderhook-kiln-server.json[/b]): [b]AllowJoinedPlayers[/b] (default [i]true[/i]), [b]MaximumAllowedRange[/b] (default [i]60 m[/i]), and [b]DetailedLog[/b] (default [i]false[/i]). Vanilla players and players without SpiderHook can join a server running SpiderHook without being kicked.[/color][/size]
+
+[line]
+[size=5][b][color=#FF6A1A]Source Code, Credits & License[/color][/b][/size]
+[list]
+[*][size=3][color=#D4D4D8][b]Original Author:[/b] notrix ([url=https://www.nexusmods.com/enshrouded/mods/305]SpiderHook on Nexus Mods #305[/url])[/color][/size][/*]
+[*][size=3][color=#D4D4D8][b]Maintainer (2.1.0+):[/b] Frostdev[/color][/size][/*]
+[*][size=3][color=#D4D4D8][b]Source Code:[/b] [url=https://github.com/frostdev-ops/spiderhook]github.com/frostdev-ops/spiderhook[/url] (MIT License)[/color][/size][/*]
+[/list]
+
+[center][url=https://ko-fi.com/frostdev_ops][img]https://frostdev.io/kiln/support/ko-fi-banner.png[/img][/url]
+[size=2][color=#A1A1AA]Kiln and our mods are free. If they make your Enshrouded better, you can support us on Ko-fi.[/color][/size][/center]
