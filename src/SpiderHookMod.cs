@@ -18,6 +18,9 @@ public sealed class SpiderHookMod : Mod
     private SpiderHookClient? _client;
     private SpiderHookServer? _server;
 
+    internal Hub Hub => _hub;
+    internal SpiderHookServer? Server => _server;
+
     public override void OnLoad()
     {
         _log = new ModLog(Log, Context.DataDirectory);

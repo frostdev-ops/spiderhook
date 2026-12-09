@@ -244,8 +244,14 @@ internal sealed class GameLayout
         var b = World.ReadBytes(p, "PlayerInput");
         if (b is null || b.Length < InputSize) return null;
         var q = new Quaternion(F32(b, InCamRot), F32(b, InCamRot + 4), F32(b, InCamRot + 8), F32(b, InCamRot + 12));
-        if (q.LengthSquared() < 0.5f) return null;
-        return new CameraSnapshot(PosAt(b, InCamPos), Vector3.Normalize(Vector3.Transform(Vector3.UnitZ, q)), F32(b, InCamDist));
+        var lenSq = q.LengthSquared();
+        if (!(lenSq >= 0.5f && lenSq <= 4.0f)) return null;
+        var dist = F32(b, InCamDist);
+        if (!float.IsFinite(dist) || dist < 0f) return null;
+        var pos = PosAt(b, InCamPos);
+        var dir = Vector3.Normalize(Vector3.Transform(Vector3.UnitZ, q));
+        if (!SpiderHook.Core.RayMath.IsFinite(pos) || !SpiderHook.Core.RayMath.IsFinite(dir)) return null;
+        return new CameraSnapshot(pos, dir, dist);
     }
 
     public InputSnapshot? ReadInput(EntityId p)

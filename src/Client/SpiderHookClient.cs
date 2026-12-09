@@ -19,12 +19,13 @@ internal sealed class SpiderHookClient : IDisposable
     private readonly TriggerState _keyTr = new(), _remotePadTr = new();
     private readonly HashSet<string> _warned = new(StringComparer.Ordinal);
 
+    private readonly object _inputLock = new();
     private ModConfig<SpiderHookConfig>? _cfg;
     private KeyBinding? _key;
     private bool _keyDown;
     private uint _remoteSession;
     private long _lastRemoteFire = long.MinValue / 2;
-    private bool _disposed;
+    private volatile bool _disposed;
 
     public SpiderHookClient(ModLog log, Hub hub)
     {
@@ -42,7 +43,11 @@ internal sealed class SpiderHookClient : IDisposable
         {
             _cfg = Kiln.Config.Register<SpiderHookConfig>(ConfigKind.Client);
             _log.Debug = _cfg.Value.DetailedLog;
-            _cfg.Changed += e => _log.Dbg($"settings changed: {string.Join(", ", e.Changed)}");
+            _cfg.Changed += e =>
+            {
+                _log.Debug = _cfg.Value.DetailedLog;
+                _log.Dbg($"settings changed: {string.Join(", ", e.Changed)}");
+            };
         }
         catch (Exception ex)
         {
@@ -73,16 +78,13 @@ internal sealed class SpiderHookClient : IDisposable
     {
         if (_disposed) return;
 
-        Volatile.Write(ref _keyDown, _key?.IsDown == true);
+        Volatile.Write(ref _keyDown, Volatile.Read(ref _key)?.IsDown == true);
 
         if (!KClient.InGame)
         {
             ClearPendingInput();
             return;
         }
-
-        // Hosted worlds evaluate keyboard + PlayerInput gamepad triggers together on the server tick thread.
-        if (KClient.IsHosting) return;
 
         var session = KClient.ClientWorldSession;
         if (session != _remoteSession)
@@ -91,12 +93,19 @@ internal sealed class SpiderHookClient : IDisposable
             ClearPendingInput();
         }
 
+        // Hosted worlds evaluate keyboard + PlayerInput gamepad triggers together on the server tick thread.
+        if (KClient.IsHosting) return;
+
         var c = Config;
         _log.Debug = c.DetailedLog;
         var now = Environment.TickCount64;
-        var byKey = TriggerLogic.EvaluateKey(
-            _keyTr, _keyPresses, Volatile.Read(ref _keyDown), c.Trigger, now, c.DoublePressWindow, c.HoldTime);
-        var (byPad, stance) = EvaluateRemoteGamepad(now, c);
+        bool byKey, byPad, stance;
+        lock (_inputLock)
+        {
+            byKey = TriggerLogic.EvaluateKey(
+                _keyTr, _keyPresses, Volatile.Read(ref _keyDown), c.Trigger, now, c.DoublePressWindow, c.HoldTime);
+            (byPad, stance) = EvaluateRemoteGamepad(now, c);
+        }
         if ((!byKey && !byPad) || now - _lastRemoteFire <= TriggerLogic.FireDebounceMs) return;
 
         _lastRemoteFire = now;
@@ -132,15 +141,21 @@ internal sealed class SpiderHookClient : IDisposable
             ClearPendingInput();
             return false;
         }
-        return TriggerLogic.EvaluateKey(
-            _keyTr, _keyPresses, Volatile.Read(ref _keyDown), c.Trigger, nowMs, c.DoublePressWindow, c.HoldTime);
+        lock (_inputLock)
+        {
+            return TriggerLogic.EvaluateKey(
+                _keyTr, _keyPresses, Volatile.Read(ref _keyDown), c.Trigger, nowMs, c.DoublePressWindow, c.HoldTime);
+        }
     }
 
     public void ClearPendingInput()
     {
-        while (_keyPresses.TryDequeue(out _)) { }
-        _keyTr.Reset();
-        _remotePadTr.Reset();
+        lock (_inputLock)
+        {
+            while (_keyPresses.TryDequeue(out _)) { }
+            _keyTr.Reset();
+            _remotePadTr.Reset();
+        }
     }
 
     /// <summary>Reads a fresh static-collider hit from Kiln's Crosshair service when available, ignoring entities
@@ -188,19 +203,22 @@ internal sealed class SpiderHookClient : IDisposable
         return (true, (spec.Stance && style == TriggerStyle.Hold) || second?.Stance == true);
     }
 
-    private static bool IsRemoteActionDown(PadState pad, GamepadButton btn)
+    internal static bool IsRemoteActionDown(PadState pad, GamepadButton btn)
     {
-        var anyPadDown = pad.Buttons != PadButtons.None || pad.LeftTrigger > 0.25f || pad.RightTrigger > 0.25f;
+        var visible = pad.Buttons & ~pad.Hidden;
+        var ltDown = pad.LeftTrigger > 0.25f && (pad.Hidden & PadButtons.LT) == 0;
+        var rtDown = pad.RightTrigger > 0.25f && (pad.Hidden & PadButtons.RT) == 0;
+        var anyPadDown = visible != PadButtons.None || ltDown || rtDown;
         if (!anyPadDown) return false;
 
         return btn switch
         {
-            GamepadButton.Interact => GameInput.Available ? GameInput.IsHeld(GameAction.Interact) : pad.IsDown(PadButtons.Y),
-            GamepadButton.Aim => GameInput.Available ? GameInput.IsHeld(GameAction.SecondaryAttack) : pad.IsDown(PadButtons.LT),
-            GamepadButton.Block => GameInput.Available ? GameInput.IsHeld(GameAction.Block) : pad.IsDown(PadButtons.LB),
-            GamepadButton.LockOnTarget => pad.IsDown(PadButtons.RightStick),
-            GamepadButton.ActionSlot1 => pad.IsDown(PadButtons.Up),
-            GamepadButton.SprintCrouch => pad.IsDown(PadButtons.LeftStick),
+            GamepadButton.Interact => GameInput.Available ? GameInput.IsHeld(GameAction.Interact) : (visible & PadButtons.Y) != 0,
+            GamepadButton.Aim => GameInput.Available ? GameInput.IsHeld(GameAction.SecondaryAttack) : (visible & PadButtons.LT) != 0 || ltDown,
+            GamepadButton.Block => GameInput.Available ? GameInput.IsHeld(GameAction.Block) : (visible & PadButtons.LB) != 0,
+            GamepadButton.LockOnTarget => (visible & PadButtons.RightStick) != 0,
+            GamepadButton.ActionSlot1 => (visible & PadButtons.Up) != 0,
+            GamepadButton.SprintCrouch => (visible & PadButtons.LeftStick) != 0,
             _ => false,
         };
     }

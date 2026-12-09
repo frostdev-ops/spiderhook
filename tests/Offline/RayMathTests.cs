@@ -31,6 +31,7 @@ public sealed class RayMathTests
         var player = new WorldPosition(0, 0, 0);
         Assert.False(RayMath.TryComputeRaySegment(player, Vector3.Zero, 3f, player, 18, out _, out _, out _));
         Assert.False(RayMath.TryComputeRaySegment(player, Vector3.UnitZ, 3f, player, 2, out _, out _, out _)); // tMax=2 <= tStart=3.5
+        Assert.False(RayMath.TryComputeRaySegment(player, Vector3.UnitZ, 4.5f, player, 5.005, out _, out _, out _)); // tMax-tStart=0.005 <= MinSegmentLength
         Assert.False(RayMath.TryComputeRaySegment(new WorldPosition(double.NaN, 0, 0), Vector3.UnitZ, 3f, player, 18, out _, out _, out _));
 
         Assert.True(RayMath.TryComputeRaySegment(player, Vector3.UnitZ, 1f, player, 500, out _, out var tStart, out var tMax));
@@ -86,6 +87,32 @@ public sealed class RayMathTests
 
         // Beyond maxRange from player
         Assert.False(RayMath.TryProjectCrosshairHit(cam, dir, player, new WorldPosition(0, 2, 25), 4.5, 18, out _));
+    }
+
+    [Fact]
+    public void TryAcceptCrosshairHit_requires_verified_voxels_segment_bounds_and_closer_hit()
+    {
+        var cam = new WorldPosition(0, 2, -4);
+        var player = new WorldPosition(0, 1, 0);
+        var dir = Vector3.UnitZ;
+        var hit = new WorldPosition(0, 2, 10); // chT = 14.0
+
+        // Unverified voxel LOS (e.g. unloaded chunks or budget exhausted): must refuse
+        Assert.False(RayMath.TryAcceptCrosshairHit(cam, dir, player, hit, 4.5, 22.0, 18.0, voxelVerified: false, null, out _));
+
+        // Beyond tMax on the ray segment: must refuse
+        Assert.False(RayMath.TryAcceptCrosshairHit(cam, dir, player, hit, 4.5, 12.0, 18.0, voxelVerified: true, null, out _));
+
+        // Behind a closer voxel wall: must refuse
+        Assert.False(RayMath.TryAcceptCrosshairHit(cam, dir, player, hit, 4.5, 22.0, 18.0, voxelVerified: true, 12.0, out _));
+
+        // Closer than voxel wall on verified clear ray: accepted
+        Assert.True(RayMath.TryAcceptCrosshairHit(cam, dir, player, hit, 4.5, 22.0, 18.0, voxelVerified: true, 18.0, out var acceptedT));
+        Assert.Equal(14.0, acceptedT, precision: 6);
+
+        // Verified clear sky behind static collider: accepted
+        Assert.True(RayMath.TryAcceptCrosshairHit(cam, dir, player, hit, 4.5, 22.0, 18.0, voxelVerified: true, null, out var skyT));
+        Assert.Equal(14.0, skyT, precision: 6);
     }
 
     [Fact]

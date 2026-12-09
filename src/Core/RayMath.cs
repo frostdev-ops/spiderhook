@@ -14,6 +14,7 @@ internal static class RayMath
     public const double HelperDistance = 16.0;   // where the helper anchor goes for walls farther away
     public const double NearDistance = 2.5;      // "standing on it"
     public const double MaxSegmentLength = 250.0;
+    public const double MinSegmentLength = 0.01;
 
     public static int ClampRange(int range) => Math.Clamp(range, MinRange, MaxRange);
 
@@ -60,7 +61,7 @@ internal static class RayMath
         var disc = b * b - c;
         tMax = disc > 0 ? -b + Math.Sqrt(disc) : 0;
         if (tMax - tStart > MaxSegmentLength) tMax = tStart + MaxSegmentLength;
-        return tMax > tStart;
+        return tMax - tStart > MinSegmentLength;
     }
 
     public static WorldPosition ComputeAnchorPoint(WorldPosition camOrigin, Vector3 unitDir, double hitDistanceFromCam, double tStart) =>
@@ -113,6 +114,28 @@ internal static class RayMath
         if (perpSq > 1.0) return false;
 
         hitDistanceFromCam = proj;
+        return true;
+    }
+
+    /// <summary>Validates a client static-collider hit against the server's verified voxel raycast and segment bounds.</summary>
+    public static bool TryAcceptCrosshairHit(
+        WorldPosition camOrigin,
+        Vector3 unitDir,
+        WorldPosition playerPos,
+        WorldPosition hitPos,
+        double tStart,
+        double tMax,
+        double maxRange,
+        bool voxelVerified,
+        double? voxelHitDistanceFromCam,
+        out double hitDistanceFromCam)
+    {
+        hitDistanceFromCam = 0;
+        if (!voxelVerified) return false;
+        if (!TryProjectCrosshairHit(camOrigin, unitDir, playerPos, hitPos, tStart, maxRange, out var chT)) return false;
+        if (chT > tMax) return false;
+        if (voxelHitDistanceFromCam is { } vt && chT >= vt) return false;
+        hitDistanceFromCam = chT;
         return true;
     }
 

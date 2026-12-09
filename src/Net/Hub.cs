@@ -26,6 +26,8 @@ internal sealed class Hub : IDisposable
 
     public bool SendTo(EntityId player, GrappleResponse response) => _ch?.SendTo(player, response) ?? false;
 
+    internal void DispatchRemoteForTest(GrappleRequest request, EntityId player) => GrappleRequested?.Invoke(request, player);
+
     public void Dispose()
     {
         _ch?.Dispose();

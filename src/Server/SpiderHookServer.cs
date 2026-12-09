@@ -13,6 +13,7 @@ internal sealed class SpiderHookServer : IDisposable
 {
     private const string AnchorTemplate = "Hookshot_Target01_PullUp_Front_Craftable";
     private const long WatchdogMs = 15_000;
+    private const long RemoteCooldownMs = 250;
 
     private sealed class Removal
     {
@@ -39,6 +40,7 @@ internal sealed class SpiderHookServer : IDisposable
         public int JobId;
         public long JobStartedMs;
         public EntityId Current;
+        public EntityId Landing;
         public readonly Dictionary<uint, WorldPosition> Anchors = new();
         public readonly List<Removal> Pending = [];
         public readonly List<Doomed> Destroy = [];
@@ -107,7 +109,7 @@ internal sealed class SpiderHookServer : IDisposable
 
         _hub.GrappleRequested += OnRemoteGrapple;
         _playerLeftSub = Events.On<PlayerLeftEvent>(OnPlayerLeft);
-        _serverStoppingSub = Events.On<ServerStoppingEvent>(_ => ResetWorld("server stopping"));
+        _serverStoppingSub = Events.On<ServerStoppingEvent>(_ => OnServerStopping());
         _context.Tick.Pre += OnPre;
 
         if (Chat.Available)
@@ -174,7 +176,10 @@ internal sealed class SpiderHookServer : IDisposable
     {
         var sessionId = KClient.ServerWorldSession;
         if (sessionId != 0 && _serverSession != 0 && sessionId != _serverSession)
+        {
             ResetWorld("world session changed");
+            _client?.ClearPendingInput();
+        }
         if (sessionId != 0) _serverSession = sessionId;
 
         _clock += Math.Min(tick.ClockDeltaTime.TotalSeconds, 0.25);
@@ -193,7 +198,7 @@ internal sealed class SpiderHookServer : IDisposable
         {
             var s = kv.Value;
             if (!s.Disconnected && !World.Exists(s.Player))
-                s.Disconnected = true;
+                MarkDisconnected(s);
 
             if (!s.Disconnected && _layout is not null)
                 ObserveTrigger(s);
@@ -282,6 +287,7 @@ internal sealed class SpiderHookServer : IDisposable
     private void OnRemoteGrapple(GrappleRequest req, EntityId player)
     {
         if (_disposed || !IsServerWorld || !World.Available) return;
+        if (KClient.IsHosting && KClient.HasLocalPlayer && player == KClient.LocalPlayer) return;
 
         if (KClient.IsDedicatedServer && !ServerCfg.AllowJoinedPlayers)
         {
@@ -304,6 +310,15 @@ internal sealed class SpiderHookServer : IDisposable
         var session = GetOrCreateSession(player);
         session.Disconnected = false;
 
+        // Enforce a server-side cooldown across network jitter while blocking packet floods.
+        var now = Now;
+        if (now - session.LastFire <= RemoteCooldownMs)
+        {
+            _log.Dbg($"remote press for {player} ignored: rate-limited");
+            return;
+        }
+        session.LastFire = now;
+
         if (req.FromGamepad && _layout!.ReadOffer(player) is { Entity: not 0 } offer && !session.Anchors.ContainsKey(offer.Entity))
         {
             _log.Dbg($"remote gamepad press for {player} ignored: game offers a real anchor");
@@ -317,7 +332,7 @@ internal sealed class SpiderHookServer : IDisposable
 
         StartGrapple(
             session,
-            Now,
+            now,
             req.FromGamepad ? "remote-gamepad" : "remote-key",
             req.PlaceOnly,
             range,
@@ -377,30 +392,53 @@ internal sealed class SpiderHookServer : IDisposable
         return s;
     }
 
+    private static void QueueAllSessionAnchors(PlayerSession s)
+    {
+        if (!s.Current.IsNone) Queue(s, s.Current);
+        if (!s.Landing.IsNone) Queue(s, s.Landing);
+        s.Current = EntityId.None;
+        s.Landing = EntityId.None;
+        foreach (var r in s.Pending) Queue(s, r.Entity);
+        s.Pending.Clear();
+        foreach (var id in s.Anchors.Keys) Queue(s, new EntityId(id));
+    }
+
     private void MarkDisconnected(PlayerSession s)
     {
         s.Disconnected = true;
         s.JobId++;
         s.Busy = s.Waiting = false;
-        if (!s.Current.IsNone)
-        {
-            Queue(s, s.Current);
-            s.Current = EntityId.None;
-        }
-        foreach (var r in s.Pending) Queue(s, r.Entity);
-        s.Pending.Clear();
+        QueueAllSessionAnchors(s);
     }
 
-    private void ResetWorld(string why)
+    private void OnServerStopping()
     {
-        var remaining = _sessions.Values.SelectMany(s => s.Anchors.Select(kv => (s, kv.Key))).ToList();
-        if (remaining.Count > 0)
-            _log.Warn($"{why} before {remaining.Count} anchor(s) were removed: {string.Join("; ", remaining.Select(x => Where(x.s, new EntityId(x.Key))))}");
+        // Remove all temporary anchors while the server world is still live, before the final shutdown save.
+        try
+        {
+            CleanupAllAnchorsOnUnload();
+        }
+        catch (Exception ex)
+        {
+            _log.Warn($"stopping cleanup: {ex.Message}");
+        }
+        ResetWorld("server stopping", warnRemaining: false);
+    }
+
+    private void ResetWorld(string why, bool warnRemaining = true)
+    {
+        if (warnRemaining)
+        {
+            var remaining = _sessions.Values.SelectMany(s => s.Anchors.Select(kv => (s, kv.Key))).ToList();
+            if (remaining.Count > 0)
+                _log.Warn($"{why} before {remaining.Count} anchor(s) were removed: {string.Join("; ", remaining.Select(x => Where(x.s, new EntityId(x.Key))))}");
+        }
         foreach (var s in _sessions.Values)
         {
             s.JobId++;
             s.Busy = s.Waiting = false;
             s.Current = EntityId.None;
+            s.Landing = EntityId.None;
             s.Anchors.Clear();
             s.Pending.Clear();
             s.Destroy.Clear();
@@ -420,15 +458,13 @@ internal sealed class SpiderHookServer : IDisposable
             s.Busy = s.Waiting = false;
             if (canBuild)
             {
-                if (!s.Current.IsNone) Queue(s, s.Current);
-                foreach (var r in s.Pending) Queue(s, r.Entity);
-                s.Pending.Clear();
+                QueueAllSessionAnchors(s);
                 foreach (var d in s.Destroy.ToArray())
                 {
                     try
                     {
-                        _ = Build.RemoveProp(d.Entity, AnchorOptions(s.Player));
-                        s.Anchors.Remove(d.Entity.Value);
+                        if (Build.Prop(d.Entity) is null || Build.RemoveProp(d.Entity, AnchorOptions(s.Player)))
+                            s.Anchors.Remove(d.Entity.Value);
                     }
                     catch (Exception ex)
                     {
@@ -551,7 +587,9 @@ internal sealed class SpiderHookServer : IDisposable
         s.JobId++;
         s.Busy = s.Waiting = false;
         if (queueCurrent && !s.Current.IsNone) Queue(s, s.Current);
+        if (!s.Landing.IsNone) Queue(s, s.Landing);
         s.Current = EntityId.None;
+        s.Landing = EntityId.None;
     }
 
     private static async Task<bool> Next(PlayerSession s, int id, ModContext context)
@@ -593,7 +631,7 @@ internal sealed class SpiderHookServer : IDisposable
         }
         if (s.ClockOffset is null && !await CalibrationWrite(s, layout, id))
         {
-            if (id == s.JobId) Fail("press ignored: the game clock could not be calibrated");
+            if (id == s.JobId && !s.Disconnected) Fail("press ignored: the game clock could not be calibrated");
             return;
         }
         if (layout.ReadCamera(p) is not { } cam)
@@ -665,6 +703,7 @@ internal sealed class SpiderHookServer : IDisposable
         }
 
         s.Current = EntityId.None;
+        s.Landing = EntityId.None;
         if (far)
         {
             Schedule(s, e, spot, 0, noKeep: true);
@@ -725,6 +764,7 @@ internal sealed class SpiderHookServer : IDisposable
         double? voxelT = null;
         string failWhy = "no wall within range";
         var needFallbackScan = true;
+        var voxelVerified = false;
 
         if (Capabilities.Is("queries.voxel_ray"))
         {
@@ -732,10 +772,19 @@ internal sealed class SpiderHookServer : IDisposable
             var to = RayMath.Along(origin, dir, tMax);
             for (var attempt = 0; attempt < 5; attempt++)
             {
-                var res = Queries.RaycastVoxels(from, to);
+                VoxelRayResult res;
+                try
+                {
+                    res = Queries.RaycastVoxels(from, to);
+                }
+                catch (KilnUnavailableException)
+                {
+                    break;
+                }
                 if (res.Ok)
                 {
                     needFallbackScan = false;
+                    voxelVerified = true;
                     if (res.Hit is { } hit)
                         voxelT = tStart + hit.Distance;
                     break;
@@ -752,15 +801,15 @@ internal sealed class SpiderHookServer : IDisposable
 
         if (needFallbackScan)
         {
-            var (fallbackT, fallbackWhy) = await RayViaBuildGrid(origin, dir, tStart, tMax, s, id);
+            var (fallbackT, fallbackWhy, fallbackVerified) = await RayViaBuildGrid(origin, dir, tStart, tMax, s, id);
             if (id != s.JobId || s.Disconnected) return (null, "cancelled");
             voxelT = fallbackT;
+            voxelVerified = fallbackVerified;
             if (fallbackT is null && fallbackWhy.Length > 0) failWhy = fallbackWhy;
         }
 
         if (staticCrosshairHit is { } chPos &&
-            RayMath.TryProjectCrosshairHit(origin, dir, playerPos, chPos, tStart, maxRange, out var chT) &&
-            (voxelT is null || chT < voxelT.Value))
+            RayMath.TryAcceptCrosshairHit(origin, dir, playerPos, chPos, tStart, tMax, maxRange, voxelVerified, voxelT, out var chT))
         {
             _log.Dbg($"using static crosshair collider hit at {chT:F1} m");
             return (chT, "");
@@ -769,15 +818,17 @@ internal sealed class SpiderHookServer : IDisposable
         return voxelT is not null ? (voxelT, "") : (null, failWhy);
     }
 
-    private async Task<(double? HitT, string Why)> RayViaBuildGrid(
+    private async Task<(double? HitT, string Why, bool Verified)> RayViaBuildGrid(
         WorldPosition origin, Vector3 dir, double tStart, double tMax, PlayerSession s, int id)
     {
         if (!Build.Available || !Capabilities.Is("kiln.build"))
-            return (null, "aiming failed: Kiln's building service is not available");
+            return (null, "aiming failed: Kiln's building service is not available", false);
         if (Build.Grid is not { } grid)
-            return (null, "aiming failed: the voxel grid is not available");
+            return (null, "aiming failed: the voxel grid is not available", false);
 
         var cellSize = grid.CellSize;
+        if (cellSize <= 0)
+            return (null, "aiming failed: invalid voxel grid cell size", false);
         var o = grid.Origin;
         var step = cellSize / 2;
         CellPos Cell(double t) => new(
@@ -794,17 +845,17 @@ internal sealed class SpiderHookServer : IDisposable
             if (!Build.TryRead(box, out var cells))
             {
                 try { cells = await Build.ReadAsync(box, TimeSpan.FromSeconds(1)); }
-                catch (Exception ex) { return (null, $"aiming failed: {ex.Message}"); }
-                if (id != s.JobId || s.Disconnected) return (null, "cancelled");
+                catch (Exception ex) { return (null, $"aiming failed: {ex.Message}", false); }
+                if (id != s.JobId || s.Disconnected) return (null, "cancelled", false);
             }
             for (var t = t0; t <= t1; t += step)
             {
                 var c = Cell(t);
-                if (!cells[box.Index(c.X - lx, c.Y - ly, c.Z - lz)].IsAir) return (t, "");
+                if (!cells[box.Index(c.X - lx, c.Y - ly, c.Z - lz)].IsAir) return (t, "", true);
             }
             t0 = t1;
         }
-        return (null, "no wall within range");
+        return (null, "no wall within range", true);
     }
 
     // ------------------------------------------------------------------------------------------------ placing
@@ -843,7 +894,11 @@ internal sealed class SpiderHookServer : IDisposable
     private EntityId PlaceLanding(PlayerSession s, WorldPosition point, Vector3 dir)
     {
         var e = Place(s, point, dir);
-        if (!e.IsNone) _log.Dbg($"landing anchor {Where(s, e)} placed at the wall");
+        if (!e.IsNone)
+        {
+            s.Landing = e;
+            _log.Dbg($"landing anchor {Where(s, e)} placed at the wall");
+        }
         return e;
     }
 
@@ -1053,6 +1108,37 @@ internal sealed class SpiderHookServer : IDisposable
         s.Anchors.TryGetValue(e.Value, out var p) ? $"{e} at {p}" : e.ToString();
 
     // ------------------------------------------------------------------------------------------------ command
+
+    internal int TrackedAnchorCount => _sessions.Values.Sum(x => x.Anchors.Count);
+
+    internal int PendingDestroyCount => _sessions.Values.Sum(x => x.Destroy.Count);
+
+    internal void TrackAnchorForTest(EntityId player, EntityId current, EntityId landing, EntityId pending)
+    {
+        var s = GetOrCreateSession(player);
+        s.Disconnected = false;
+        if (!current.IsNone)
+        {
+            s.Current = current;
+            s.Anchors[current.Value] = new WorldPosition(1, 2, 3);
+        }
+        if (!landing.IsNone)
+        {
+            s.Landing = landing;
+            s.Anchors[landing.Value] = new WorldPosition(4, 5, 6);
+        }
+        if (!pending.IsNone)
+        {
+            s.Pending.Add(new Removal { Entity = pending, Point = new WorldPosition(7, 8, 9), At = _clock + 10 });
+            s.Anchors[pending.Value] = new WorldPosition(7, 8, 9);
+        }
+    }
+
+    internal void TriggerEndJobForTest(EntityId player, bool queueCurrent = true)
+    {
+        if (_sessions.TryGetValue(player.Value, out var s))
+            EndJob(s, queueCurrent);
+    }
 
     private void OnCommand(CommandContext ctx)
     {
